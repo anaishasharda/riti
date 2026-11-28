@@ -38,9 +38,11 @@ void main() {
       ];
     }
 
-    test('1. teacher worked example: Dha +67 is the one fix, Re+Pa praised',
-        () {
+    test('1. teacher worked example: all three off notes listed', () {
       // Anaisha's real Oct 12 take: Sa -49, Re -12, Ga +42, Pa +3, Dha +67.
+      // Deliberate departure from the teacher's example card (which
+      // named only Dha): Vishal's decision, 2026-11-28 — the fix lists
+      // all off notes.
       final c = mapDiagnosisToFeedback(
         take([-49, -12, 42, 3, 67]),
         bhopaliTable,
@@ -48,7 +50,7 @@ void main() {
       expect(c.kind, FeedbackKind.tuning);
       expect(
         c.fix,
-        'Your Dha was high. Listen (Sa… Dha) and sing it again.',
+        'Your Sa was a little low, your Ga was a little high and your Dha was high. Listen (Sa… Dha) and sing it again.',
       );
       expect(c.hearTokens, ['Sa', 'Dha']);
       expect(c.reinforcement, 'Re and Pa were right in tune.');
@@ -461,30 +463,29 @@ void main() {
       },
     );
 
-    test(
-      'b: pre-recalibration take (Nov 27): 141c spread -> wrongNote, not shift',
-      () {
-        // Anaisha's real take before recalibration: Sa -72 (41),
-        // Re -77 wrongNote (23), Ga +23 (28), Pa -59 (30), Dha +69 (57).
-        // Median -59c but the tuning spread is 141c, so the shift
-        // branch must not fire; the wrong note (komal Re) is the fix.
-        final diagnosis = [
-          d('Sa', -72, 41, SwaraDiagnosis.statusFlat),
-          d('Re', -77, 23, SwaraDiagnosis.statusWrongNote),
-          d('Ga', 23, 28, SwaraDiagnosis.statusInTune),
-          d('Pa', -59, 30, SwaraDiagnosis.statusFlat),
-          d('Dha', 69, 57, SwaraDiagnosis.statusSharp),
-        ];
-        final c = mapDiagnosisToFeedback(diagnosis, bhopaliTable);
-        expect(c.kind, FeedbackKind.wrongNote);
-        expect(
-          c.fix,
-          'That went up to komal Re — Bhopali doesn\'t use komal Re. Listen (Sa… Re) and sing it again.',
-        );
-        expect(c.reinforcement, 'Ga was right in tune.');
-        expect(c.hearTokens, ['Sa', 'Re']);
-      },
-    );
+    test('b: pre-recalibration take: 141c spread -> 4-note list', () {
+      // Anaisha's real take before recalibration: Sa -72 (41),
+      // Re -77 wrongNote (23), Ga +23 (28), Pa -59 (30), Dha +69 (57).
+      // Median -59c but the tuning spread is 141c, so the shift
+      // branch must not fire; the fix lists all four off notes
+      // (Sa, komal Re, Pa, Dha) — the teacher's example would name
+      // only the wrong note.
+      final diagnosis = [
+        d('Sa', -72, 41, SwaraDiagnosis.statusFlat),
+        d('Re', -77, 23, SwaraDiagnosis.statusWrongNote),
+        d('Ga', 23, 28, SwaraDiagnosis.statusInTune),
+        d('Pa', -59, 30, SwaraDiagnosis.statusFlat),
+        d('Dha', 69, 57, SwaraDiagnosis.statusSharp),
+      ];
+      final c = mapDiagnosisToFeedback(diagnosis, bhopaliTable);
+      expect(c.kind, FeedbackKind.wrongNote);
+      expect(
+        c.fix,
+        'Your Sa was low, that went up to komal Re — Bhopali doesn\'t use komal Re, your Pa was low and your Dha was high. Listen (Sa… Re) and sing it again.',
+      );
+      expect(c.reinforcement, 'Ga was right in tune.');
+      expect(c.hearTokens, ['Sa', 'Re']);
+    });
 
     test('c: spread exactly 50c -> shift (boundary)', () {
       final c = mapDiagnosisToFeedback(
@@ -495,13 +496,16 @@ void main() {
       expect(c.fix, contains('probably off'));
     });
 
-    test('d: spread 51c -> falls through to the worst note', () {
+    test('d: spread 51c -> falls through to a 4-note list', () {
       final c = mapDiagnosisToFeedback(
         take([-61, -55, -50, -40, -10]),
         bhopaliTable,
       );
       expect(c.kind, FeedbackKind.tuning);
-      expect(c.fix, 'Your Sa was low. Listen (Sa… Sa) and sing it again.');
+      expect(
+        c.fix,
+        'Your Sa was low, your Re was low, your Ga was a little low and your Pa was a little low. Listen (Sa… Sa) and sing it again.',
+      );
       expect(c.reinforcement, 'Dha was right in tune.');
       expect(c.hearTokens, ['Sa', 'Sa']);
     });
@@ -919,6 +923,126 @@ void main() {
       ];
       expect(allLineNotesSung(atBar, bhopaliTable), isTrue);
       expect(allLineNotesSung(underBar, bhopaliTable), isFalse);
+    });
+  });
+
+  group('list all wrong notes in the fix (Vishal\'s decision, 2026-11-28)', () {
+    SwaraDiagnosis d(String swara, double dev, int points, String status) =>
+        SwaraDiagnosis(
+          swara: swara,
+          medianDeviationCents: dev,
+          pointCount: points,
+          status: status,
+        );
+
+    SwaraDiagnosis ns(String swara) =>
+        d(swara, 0.0, 0, SwaraDiagnosis.statusNotSung);
+
+    test('a: Take 2 (Sa Ni Pa Ma) lists Ni, Ga high, Dha high', () {
+      // Vishal singing Sa Ni Pa Ma, Nov 28: Sa -108 wrongNote (157),
+      // Re notSung, Ga +71 (111), Pa -10 (71), Dha +69 (26). The fix
+      // lists all three off notes; the Listen target is the worst
+      // (Sa/Ni). Two things to know about this fixture: Dha is a GHOST
+      // (he sang no Dha — its 26 points are sustained ghost fill), so
+      // the list sometimes names a note the student did not sing; and
+      // Ma is named as "Ga high", not "Ma", because Ga's shift-corrected
+      // position (+41.5c) still reads as Ga.
+      final take2 = [
+        d('Sa', -108, 157, SwaraDiagnosis.statusWrongNote),
+        ns('Re'),
+        d('Ga', 71, 111, SwaraDiagnosis.statusSharp),
+        d('Pa', -10, 71, SwaraDiagnosis.statusInTune),
+        d('Dha', 69, 26, SwaraDiagnosis.statusSharp),
+      ];
+      final c = mapDiagnosisToFeedback(take2, bhopaliTable);
+      expect(c.kind, FeedbackKind.wrongNote);
+      expect(
+        c.fix,
+        'That went up to Ni — Bhopali doesn\'t use Ni, your Ga was high and your Dha was high. Listen (Sa… Sa) and sing it again.',
+      );
+      expect(c.reinforcement, 'Pa was right in tune.');
+      expect(c.hearTokens, ['Sa', 'Sa']);
+    });
+
+    test('b: strong-Ni WAV shape lists Ni and Ma', () {
+      // Sa wrongNote -108 (the Ni) + Ga wrongNote +100 (the Ma),
+      // Pa in tune, Re and Dha not sung. The case the decision was
+      // made for: both foreign notes named.
+      final wav = [
+        d('Sa', -108, 40, SwaraDiagnosis.statusWrongNote),
+        ns('Re'),
+        d('Ga', 100, 40, SwaraDiagnosis.statusWrongNote),
+        d('Pa', -10, 40, SwaraDiagnosis.statusInTune),
+        ns('Dha'),
+      ];
+      final c = mapDiagnosisToFeedback(wav, bhopaliTable);
+      expect(c.kind, FeedbackKind.wrongNote);
+      expect(
+        c.fix,
+        'That went up to Ni — Bhopali doesn\'t use Ni and that went up to Ma — Bhopali doesn\'t use Ma. Listen (Sa… Sa) and sing it again.',
+      );
+      expect(c.reinforcement, 'Pa was right in tune.');
+      expect(c.hearTokens, ['Sa', 'Sa']);
+    });
+
+    test('c: unnamed wrong note in a list is named by swara', () {
+      // Ga +140c sits 40c from Ma, outside the 35c naming band, so
+      // it is unnamed — but in a list the clause still has to say
+      // which note, so it reads "Your Ga landed outside the raga".
+      final diagnosis = [
+        d('Sa', 0, 40, SwaraDiagnosis.statusInTune),
+        d('Re', 0, 40, SwaraDiagnosis.statusInTune),
+        d('Ga', 140, 40, SwaraDiagnosis.statusWrongNote),
+        d('Pa', 0, 40, SwaraDiagnosis.statusInTune),
+        d('Dha', 67, 40, SwaraDiagnosis.statusSharp),
+      ];
+      final c = mapDiagnosisToFeedback(diagnosis, bhopaliTable);
+      expect(c.kind, FeedbackKind.wrongNote);
+      expect(
+        c.fix,
+        'Your Ga landed outside the raga and your Dha was high. Listen (Sa… Ga) and sing it again.',
+      );
+      expect(c.reinforcement, 'Sa, Re and Pa were right in tune.');
+      expect(c.hearTokens, ['Sa', 'Ga']);
+    });
+
+    test('d: a short non-worst off note is still named in the list', () {
+      // Ga -30c with only 4 points is too short to judge on its own —
+      // but it is not the worst note (Dha +67c is), so the list still
+      // names it. Only the worst note gets the length card.
+      final diagnosis = [
+        d('Sa', 0, 40, SwaraDiagnosis.statusInTune),
+        d('Re', 0, 40, SwaraDiagnosis.statusInTune),
+        d('Ga', -30, 4, SwaraDiagnosis.statusFlat),
+        d('Pa', 0, 40, SwaraDiagnosis.statusInTune),
+        d('Dha', 67, 40, SwaraDiagnosis.statusSharp),
+      ];
+      final c = mapDiagnosisToFeedback(diagnosis, bhopaliTable);
+      expect(c.kind, FeedbackKind.tuning);
+      expect(
+        c.fix,
+        'Your Ga was a little low and your Dha was high. Listen (Sa… Dha) and sing it again.',
+      );
+      expect(c.hearTokens, ['Sa', 'Dha']);
+    });
+
+    test('e: worst note too short -> length card, not the list', () {
+      // Sa -60c with 4 points is the worst off note and too short to
+      // judge, so the length card fires instead of the list.
+      final diagnosis = [
+        d('Sa', -60, 4, SwaraDiagnosis.statusFlat),
+        d('Re', 0, 40, SwaraDiagnosis.statusInTune),
+        d('Ga', -30, 40, SwaraDiagnosis.statusFlat),
+        d('Pa', 0, 40, SwaraDiagnosis.statusInTune),
+        d('Dha', 0, 40, SwaraDiagnosis.statusInTune),
+      ];
+      final c = mapDiagnosisToFeedback(diagnosis, bhopaliTable);
+      expect(c.kind, FeedbackKind.length);
+      expect(
+        c.fix,
+        'Hold your Sa a little longer — it was too short to judge.',
+      );
+      expect(c.hearTokens, ['Sa', 'Sa']);
     });
   });
 }

@@ -16,7 +16,10 @@
 //  2. Priority: shift, then wrong note, then low/high, then length.
 //     A note too short to judge gets "hold that note longer", never a
 //     tuning verdict — even when it would otherwise be the fix.
-//  3. Exactly ONE fix plus ONE thing that went well, then retry.
+//  3. The fix names ALL off notes (Vishal's decision, 2026-11-28 —
+//     the teacher's one-fix-per-take is set aside for the fix list;
+//     the shift branch still gives one Sa message). One thing that
+//     went well, then retry.
 //  4. "A little low / a little high" (never flat/sharp). The "a little"
 //     tier runs to 50c; beyond that the plain form.
 //  5. Wrong notes are mostly unnamed — the student copies the right note
@@ -56,8 +59,9 @@ enum FeedbackKind {
   allInTune,
 }
 
-/// The content of one feedback card: exactly one fix (rules 3/7) plus one
-/// thing that went well, plus the sound to copy (rule 6).
+/// The content of one feedback card: the fix (all off notes, per the
+/// 2026-11-28 decision) plus one thing that went well, plus the sound
+/// to copy (rule 6).
 class FeedbackCardContent {
   final FeedbackKind kind;
 
@@ -184,61 +188,91 @@ FeedbackCardContent mapDiagnosisToFeedback(
     }
   }
 
-  // 2. Fix candidate (rule 2): a wrong note first, then the worst low/high.
-  SwaraDiagnosis? candidate;
-  final wrongNotes = sung
-      .where((d) => d.status == SwaraDiagnosis.statusWrongNote)
+  // 2. Off notes (Vishal's decision, 2026-11-28): the fix names ALL
+  // off notes, not only the worst. The teacher's one-fix-per-take
+  // (rule 3) is set aside for the fix list; the shift branch above
+  // still gives one Sa message, and the praise is still one thing.
+  // In-tune and notSung notes are never in the list.
+  final offNotes = sung
+      .where(
+        (d) =>
+            d.status == SwaraDiagnosis.statusWrongNote ||
+            d.status == SwaraDiagnosis.statusFlat ||
+            d.status == SwaraDiagnosis.statusSharp,
+      )
       .toList();
-  if (wrongNotes.isNotEmpty) {
-    candidate = _worstByAbsDev(wrongNotes);
-  } else {
-    final offTune = sung
-        .where(
-          (d) =>
-              d.status == SwaraDiagnosis.statusFlat ||
-              d.status == SwaraDiagnosis.statusSharp,
-        )
-        .toList();
-    if (offTune.isNotEmpty) candidate = _worstByAbsDev(offTune);
-  }
 
-  if (candidate != null) {
-    // Too short to judge (rule 2 exception): never a tuning verdict on a
-    // note with too few points — ask them to hold it longer instead.
-    if (candidate.pointCount < _minPointsToJudge) {
+  if (offNotes.isNotEmpty) {
+    // The Listen target, by the existing priority (rule 2): the worst
+    // wrong note by |deviation|, else the worst low/high by |deviation|.
+    final wrongNotes = offNotes
+        .where((d) => d.status == SwaraDiagnosis.statusWrongNote)
+        .toList();
+    final worst = wrongNotes.isNotEmpty
+        ? _worstByAbsDev(wrongNotes)
+        : _worstByAbsDev(offNotes);
+
+    // Too short to judge (rule 2 exception): never a tuning verdict on
+    // a note with too few points — ask them to hold it longer instead.
+    if (worst.pointCount < _minPointsToJudge) {
       return FeedbackCardContent(
         kind: FeedbackKind.length,
         fix:
-            'Hold your ${candidate.swara} a little longer — it was too short to judge.',
-        reinforcement: _reinforcementFor(diagnosis, candidate.swara),
-        hearTokens: ['Sa', candidate.swara],
+            'Hold your ${worst.swara} a little longer — it was too short to judge.',
+        reinforcement: _reinforcementFor(diagnosis, worst.swara),
+        hearTokens: ['Sa', worst.swara],
       );
     }
-    if (candidate.status == SwaraDiagnosis.statusWrongNote) {
-      final named = _ruleBreakName(candidate, table);
-      final fix = named != null
-          ? 'That went up to $named — ${table.ragaName} doesn\'t use $named. Listen (Sa… ${candidate.swara}) and sing it again.'
-          : 'One note landed outside the raga — listen (Sa… ${candidate.swara}) and sing it again.';
+
+    // One off note: the existing single-note fix, byte-identical.
+    if (offNotes.length == 1) {
+      final candidate = offNotes.first;
+      if (candidate.status == SwaraDiagnosis.statusWrongNote) {
+        final named = _ruleBreakName(candidate, table);
+        final fix = named != null
+            ? 'That went up to $named — ${table.ragaName} doesn\'t use $named. Listen (Sa… ${candidate.swara}) and sing it again.'
+            : 'One note landed outside the raga — listen (Sa… ${candidate.swara}) and sing it again.';
+        return FeedbackCardContent(
+          kind: FeedbackKind.wrongNote,
+          fix: fix,
+          reinforcement: _reinforcementFor(diagnosis, candidate.swara),
+          hearTokens: ['Sa', candidate.swara],
+        );
+      }
+      // Tuning fix (rule 4): "a little low/high" up to 50c, plain beyond.
+      final direction = candidate.medianDeviationCents < 0 ? 'low' : 'high';
+      final little = candidate.medianDeviationCents.abs() <= _littleTierCents;
+      final fix = little
+          ? 'Your ${candidate.swara} was a little $direction. Listen (Sa… ${candidate.swara}) and sing it again.'
+          : 'Your ${candidate.swara} was $direction. Listen (Sa… ${candidate.swara}) and sing it again.';
       return FeedbackCardContent(
-        kind: FeedbackKind.wrongNote,
+        kind: FeedbackKind.tuning,
         fix: fix,
         reinforcement: _reinforcementFor(diagnosis, candidate.swara),
         hearTokens: ['Sa', candidate.swara],
       );
     }
-    // Tuning fix (rule 4): "a little low/high" up to 50c, plain beyond.
-    final direction =
-        candidate.medianDeviationCents < 0 ? 'low' : 'high';
-    final little =
-        candidate.medianDeviationCents.abs() <= _littleTierCents;
-    final fix = little
-        ? 'Your ${candidate.swara} was a little $direction. Listen (Sa… ${candidate.swara}) and sing it again.'
-        : 'Your ${candidate.swara} was $direction. Listen (Sa… ${candidate.swara}) and sing it again.';
+
+    // Several off notes: one clause per note, in table order, joined
+    // with commas + "and" (clauses after the first are lowercased so
+    // the list reads as one sentence), with a single Listen for the
+    // worst note. The kind follows the worst note, as before.
+    final clauses = <String>[];
+    for (var i = 0; i < offNotes.length; i++) {
+      var clause = _offNoteClause(offNotes[i], table);
+      if (i > 0) {
+        clause = clause[0].toLowerCase() + clause.substring(1);
+      }
+      clauses.add(clause);
+    }
     return FeedbackCardContent(
-      kind: FeedbackKind.tuning,
-      fix: fix,
-      reinforcement: _reinforcementFor(diagnosis, candidate.swara),
-      hearTokens: ['Sa', candidate.swara],
+      kind: wrongNotes.isNotEmpty
+          ? FeedbackKind.wrongNote
+          : FeedbackKind.tuning,
+      fix:
+          '${_joinNames(clauses)}. Listen (Sa… ${worst.swara}) and sing it again.',
+      reinforcement: _reinforcementFor(diagnosis, worst.swara),
+      hearTokens: ['Sa', worst.swara],
     );
   }
 
@@ -318,6 +352,28 @@ String? _reinforcementFor(
         .compareTo(b.medianDeviationCents.abs()),
   );
   return 'Your ${sung.first.swara} was closest — nearly there.';
+}
+
+/// One clause of the multi-note fix, reusing the single-note wording:
+/// a named wrong note as "That went up to {name} — {raga} doesn't use
+/// {name}", an unnamed wrong note as "Your {swara} landed outside the
+/// raga" (the existing unnamed sentence, with the swara named so the
+/// list says which note), a low/high note as "Your {swara} was
+/// [a little] low/high" (the 50c "a little" tier, as in the single-note
+/// fix).
+String _offNoteClause(SwaraDiagnosis d, RagaSwaraTable table) {
+  if (d.status == SwaraDiagnosis.statusWrongNote) {
+    final named = _ruleBreakName(d, table);
+    if (named != null) {
+      return 'That went up to $named — ${table.ragaName} doesn\'t use $named';
+    }
+    return 'Your ${d.swara} landed outside the raga';
+  }
+  final direction = d.medianDeviationCents < 0 ? 'low' : 'high';
+  final little = d.medianDeviationCents.abs() <= _littleTierCents;
+  return little
+      ? 'Your ${d.swara} was a little $direction'
+      : 'Your ${d.swara} was $direction';
 }
 
 /// Name a wrong note only when it is a clear raga-rule break (rule 5):
