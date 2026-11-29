@@ -1416,7 +1416,16 @@ class _PracticeScreenState extends State<PracticeScreen>
         _isAnalyzing = false;
         _lastFeedback = feedback;
         _lastAudibility = null;
-        _showCharacteristicsDisplay = true;
+        // Pilot: hide the legacy score display when the new feedback card
+        // renders (a take with a raga table and a per-swara diagnosis).
+        // The card is the verdict; the display's percentages are wrong
+        // (48 kHz reference defect, detector ghosts) and students trust
+        // the number over the card. Other ragas keep the display: it is
+        // their only feedback until they get a swara table. This must
+        // match the condition in _buildFeedbackCard.
+        _showCharacteristicsDisplay =
+            !(RagaSwaraTable.forRaga(widget.ragaData.name) != null &&
+                feedback.swaraDiagnosis.isNotEmpty);
       });
 
       if (_usedReferenceFallback && mounted) {
