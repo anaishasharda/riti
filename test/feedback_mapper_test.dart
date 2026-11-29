@@ -481,7 +481,7 @@ void main() {
       expect(c.kind, FeedbackKind.wrongNote);
       expect(
         c.fix,
-        'Your Sa was low, that went up to komal Re — Bhopali doesn\'t use komal Re, your Pa was low and your Dha was high. Listen (Sa… Re) and sing it again.',
+        'Your Sa was low, that went down to komal Re — Bhopali doesn\'t use komal Re, your Pa was low and your Dha was high. Listen (Sa… Re) and sing it again.',
       );
       expect(c.reinforcement, 'Ga was right in tune.');
       expect(c.hearTokens, ['Sa', 'Re']);
@@ -958,7 +958,7 @@ void main() {
       expect(c.kind, FeedbackKind.wrongNote);
       expect(
         c.fix,
-        'That went up to Ni — Bhopali doesn\'t use Ni, your Ga was high and your Dha was high. Listen (Sa… Sa) and sing it again.',
+        'That went down to Ni — Bhopali doesn\'t use Ni, your Ga was high and your Dha was high. Listen (Sa… Sa) and sing it again.',
       );
       expect(c.reinforcement, 'Pa was right in tune.');
       expect(c.hearTokens, ['Sa', 'Sa']);
@@ -979,7 +979,7 @@ void main() {
       expect(c.kind, FeedbackKind.wrongNote);
       expect(
         c.fix,
-        'That went up to Ni — Bhopali doesn\'t use Ni and that went up to Ma — Bhopali doesn\'t use Ma. Listen (Sa… Sa) and sing it again.',
+        'That went down to Ni — Bhopali doesn\'t use Ni and that went up to Ma — Bhopali doesn\'t use Ma. Listen (Sa… Sa) and sing it again.',
       );
       expect(c.reinforcement, 'Pa was right in tune.');
       expect(c.hearTokens, ['Sa', 'Sa']);

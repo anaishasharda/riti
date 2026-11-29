@@ -229,8 +229,9 @@ FeedbackCardContent mapDiagnosisToFeedback(
       final candidate = offNotes.first;
       if (candidate.status == SwaraDiagnosis.statusWrongNote) {
         final named = _ruleBreakName(candidate, table);
+        final direction = candidate.medianDeviationCents < 0 ? 'down' : 'up';
         final fix = named != null
-            ? 'That went up to $named — ${table.ragaName} doesn\'t use $named. Listen (Sa… ${candidate.swara}) and sing it again.'
+            ? 'That went $direction to $named — ${table.ragaName} doesn\'t use $named. Listen (Sa… ${candidate.swara}) and sing it again.'
             : 'One note landed outside the raga — listen (Sa… ${candidate.swara}) and sing it again.';
         return FeedbackCardContent(
           kind: FeedbackKind.wrongNote,
@@ -355,7 +356,7 @@ String? _reinforcementFor(
 }
 
 /// One clause of the multi-note fix, reusing the single-note wording:
-/// a named wrong note as "That went up to {name} — {raga} doesn't use
+/// a named wrong note as "That went {up/down} to {name} — {raga} doesn't use
 /// {name}", an unnamed wrong note as "Your {swara} landed outside the
 /// raga" (the existing unnamed sentence, with the swara named so the
 /// list says which note), a low/high note as "Your {swara} was
@@ -365,7 +366,8 @@ String _offNoteClause(SwaraDiagnosis d, RagaSwaraTable table) {
   if (d.status == SwaraDiagnosis.statusWrongNote) {
     final named = _ruleBreakName(d, table);
     if (named != null) {
-      return 'That went up to $named — ${table.ragaName} doesn\'t use $named';
+      final direction = d.medianDeviationCents < 0 ? 'down' : 'up';
+      return 'That went $direction to $named — ${table.ragaName} doesn\'t use $named';
     }
     return 'Your ${d.swara} landed outside the raga';
   }
