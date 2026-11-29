@@ -33,32 +33,13 @@ List<double> _line(Map<String, double> centsBySwara) {
   return out;
 }
 
-String _report(
-  String label,
-  List<SwaraDiagnosis> d,
-  FeedbackCardContent c,
-) {
-  final b = StringBuffer()..writeln('--- $label ---');
-  for (final x in d) {
-    b.writeln('  ${x.swara}: ${x.status} '
-        'median ${x.medianDeviationCents.toStringAsFixed(1)}c, '
-        '${x.pointCount} pts');
-  }
-  b.writeln('  card: kind=${c.kind}');
-  b.writeln('  fix: ${c.fix}');
-  b.writeln('  praise: ${c.reinforcement}');
-  b.writeln('  hear: ${c.hearTokens}');
-  return b.toString();
-}
-
-/// Diagnose + map + print one contour. Returns the pair for expects.
+/// Diagnose + map one contour. Returns the pair for expects.
 (List<SwaraDiagnosis>, FeedbackCardContent) _run(
   String label,
   List<double> contour,
 ) {
   final d = diagnoseSwara(contour, saHz, bhopaliTable);
   final c = mapDiagnosisToFeedback(d, bhopaliTable);
-  print(_report(label, d, c));
   return (d, c);
 }
 
