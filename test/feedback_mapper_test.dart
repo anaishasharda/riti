@@ -93,13 +93,23 @@ void main() {
       expect(c.fix, isNot(contains('a little')));
     });
 
-    test('5. median +28c is below the shift threshold: a tuning fix', () {
+    test('5. uniform +28c: a shift, gentle (no separate threshold)', () {
+      // Was "below the shift threshold: a tuning fix" — the 30c
+      // threshold is gone. A uniform +28c is a shift: the median sits
+      // outside the band and removing it leaves nothing off.
       final c = mapDiagnosisToFeedback(
         take([28, 28, 28, 28, 28]),
         bhopaliTable,
       );
-      expect(c.kind, FeedbackKind.tuning);
+      expect(c.kind, FeedbackKind.shift);
       expect(c.fix, contains('a little high'));
+      expect(c.fix, contains('saved Sa'));
+      expect(c.fix, isNot(contains('probably off')));
+      expect(
+        c.reinforcement,
+        'The shape of your scale was right — every note moved together.',
+      );
+      expect(c.hearTokens, isEmpty);
     });
 
     test('6. single flat Ga: little form, all four in-tune notes named', () {
@@ -408,7 +418,7 @@ void main() {
     });
   });
 
-  group('shift fires only on uniform takes (spread check)', () {
+  group('shift fires when it explains the errors (leftover check)', () {
     SwaraDiagnosis d(String swara, double dev, int points, String status) =>
         SwaraDiagnosis(
           swara: swara,
@@ -487,7 +497,11 @@ void main() {
       expect(c.hearTokens, ['Sa', 'Re']);
     });
 
-    test('c: spread exactly 50c -> shift (boundary)', () {
+    test('c: one note 40c from the median -> shift (one leftover allowed)', () {
+      // Median -50c; removing it leaves residuals -10, -5, 0, +10, +40
+      // — only the -10c note stays outside the band, and one leftover
+      // is allowed. (Was the "spread exactly 50c" boundary; the spread
+      // check is gone.)
       final c = mapDiagnosisToFeedback(
         take([-60, -55, -50, -40, -10]),
         bhopaliTable,
@@ -496,9 +510,13 @@ void main() {
       expect(c.fix, contains('probably off'));
     });
 
-    test('d: spread 51c -> falls through to a 4-note list', () {
+    test('d: two notes left over after the shift -> per-note list', () {
+      // Median -50c; removing it leaves residuals -30, -10, 0, +20,
+      // +40 — two notes stay outside the band, so the shift does not
+      // explain the take and the fix lists the off notes. (Was the
+      // 51c-spread boundary; the spread check is gone.)
       final c = mapDiagnosisToFeedback(
-        take([-61, -55, -50, -40, -10]),
+        take([-80, -60, -50, -30, -10]),
         bhopaliTable,
       );
       expect(c.kind, FeedbackKind.tuning);
@@ -511,8 +529,8 @@ void main() {
     });
 
     test('e: shift plus a wrong note: shift still wins (test 18 fixture)', () {
-      // Same fixture as test 18: the non-wrongNote spread is 0, so
-      // the shift fires and rule 1 still outranks the wrong note.
+      // Same fixture as test 18: the wrong note is the one allowed
+      // leftover, so the shift fires and rule 1 still outranks it.
       final diagnosis = [
         d('Sa', -40, 40, SwaraDiagnosis.statusFlat),
         d('Re', -40, 40, SwaraDiagnosis.statusFlat),
@@ -526,9 +544,9 @@ void main() {
       expect(c.reinforcement, isNot(contains('shape of your scale')));
     });
 
-    test('f: all notes wrong notes -> shift (no tuning spread)', () {
-      // No non-wrongNote deviations exist, so the spread is 0 and the
-      // old behaviour is preserved: the median (+100c) fires the shift.
+    test('f: all notes wrong notes -> shift (nothing to exclude)', () {
+      // Every note is a wrong note, so the median (+100c) fires the
+      // shift with zero left over — the shift is what is wrong here.
       final diagnosis = [
         d('Sa', 100, 40, SwaraDiagnosis.statusWrongNote),
         d('Re', 100, 40, SwaraDiagnosis.statusWrongNote),
@@ -539,6 +557,169 @@ void main() {
       final c = mapDiagnosisToFeedback(diagnosis, bhopaliTable);
       expect(c.kind, FeedbackKind.shift);
       expect(c.fix, contains('probably off'));
+    });
+  });
+
+  group('shift is decided by whether it explains the errors', () {
+    SwaraDiagnosis d(String swara, double dev, int points, String status) =>
+        SwaraDiagnosis(
+          swara: swara,
+          medianDeviationCents: dev,
+          pointCount: points,
+          status: status,
+        );
+
+    // Bhopali in table order, as diagnoseSwara produces it.
+    List<SwaraDiagnosis> take(List<double> devs) {
+      const swaras = ['Sa', 'Re', 'Ga', 'Pa', 'Dha'];
+      return [
+        for (var i = 0; i < 5; i++)
+          d(
+            swaras[i],
+            devs[i],
+            40,
+            devs[i].abs() <= 25
+                ? SwaraDiagnosis.statusInTune
+                : devs[i] < 0
+                    ? SwaraDiagnosis.statusFlat
+                    : SwaraDiagnosis.statusSharp,
+          ),
+      ];
+    }
+
+    test('a: all -20c -> all in tune, praise only', () {
+      final c = mapDiagnosisToFeedback(
+        take([-20, -20, -20, -20, -20]),
+        bhopaliTable,
+      );
+      expect(c.kind, FeedbackKind.allInTune);
+      expect(c.fix, isNull);
+      expect(
+        c.reinforcement,
+        'Every note was in tune. Sing it once more to make it stick.',
+      );
+      expect(c.hearTokens, isEmpty);
+    });
+
+    test('b: all -27c (the Nov 28 gap case) -> shift, gentle', () {
+      final c = mapDiagnosisToFeedback(
+        take([-27, -27, -27, -27, -27]),
+        bhopaliTable,
+      );
+      expect(c.kind, FeedbackKind.shift);
+      expect(
+        c.fix,
+        'Everything sounds a little low against your saved Sa. Your saved Sa might be a touch off — re-check it from Profile and sing again.',
+      );
+      expect(
+        c.reinforcement,
+        'The shape of your scale was right — every note moved together.',
+      );
+      expect(c.hearTokens, isEmpty);
+    });
+
+    test('c: +20, +20, +40, +20, +20 -> per-note, only Ga a little high', () {
+      // The median (+20c) sits inside the band, so this is not a shift
+      // even though one note is out: the +40c note is the real error.
+      final c = mapDiagnosisToFeedback(
+        take([20, 20, 40, 20, 20]),
+        bhopaliTable,
+      );
+      expect(c.kind, FeedbackKind.tuning);
+      expect(
+        c.fix,
+        'Your Ga was a little high. Listen (Sa… Ga) and sing it again.',
+      );
+      expect(c.hearTokens, ['Sa', 'Ga']);
+      expect(c.reinforcement, 'Sa, Re, Pa and Dha were right in tune.');
+    });
+
+    test('d: all -35c, Ga -65c -> shift, gentle (one leftover)', () {
+      final diagnosis = [
+        d('Sa', -35, 40, SwaraDiagnosis.statusFlat),
+        d('Re', -35, 40, SwaraDiagnosis.statusFlat),
+        d('Ga', -65, 40, SwaraDiagnosis.statusFlat),
+        d('Pa', -35, 40, SwaraDiagnosis.statusFlat),
+        d('Dha', -35, 40, SwaraDiagnosis.statusFlat),
+      ];
+      final c = mapDiagnosisToFeedback(diagnosis, bhopaliTable);
+      expect(c.kind, FeedbackKind.shift);
+      expect(
+        c.fix,
+        'Everything sounds a little low against your saved Sa. Your saved Sa might be a touch off — re-check it from Profile and sing again.',
+      );
+      expect(
+        c.reinforcement,
+        'The shape of your scale was right — every note moved together.',
+      );
+      expect(c.hearTokens, isEmpty);
+    });
+
+    test('e: all -80c, all wrong notes -> shift, strong', () {
+      // A take sung everything 80c low diagnoses every note as a wrong
+      // note — but the shift is what is wrong, so it gets one Sa message.
+      final diagnosis = [
+        d('Sa', -80, 40, SwaraDiagnosis.statusWrongNote),
+        d('Re', -80, 40, SwaraDiagnosis.statusWrongNote),
+        d('Ga', -80, 40, SwaraDiagnosis.statusWrongNote),
+        d('Pa', -80, 40, SwaraDiagnosis.statusWrongNote),
+        d('Dha', -80, 40, SwaraDiagnosis.statusWrongNote),
+      ];
+      final c = mapDiagnosisToFeedback(diagnosis, bhopaliTable);
+      expect(c.kind, FeedbackKind.shift);
+      expect(
+        c.fix,
+        'Everything sounds low against your saved Sa — your saved Sa is probably off. Re-check it from Profile before your next take.',
+      );
+      expect(c.reinforcement, 'Your Sa was closest — nearly there.');
+      expect(c.hearTokens, isEmpty);
+    });
+
+    test('f: all -35c, Ga sung as Ma -> shift (Ma is the leftover)', () {
+      final diagnosis = [
+        d('Sa', -35, 40, SwaraDiagnosis.statusFlat),
+        d('Re', -35, 40, SwaraDiagnosis.statusFlat),
+        d('Ga', 100, 40, SwaraDiagnosis.statusWrongNote),
+        d('Pa', -35, 40, SwaraDiagnosis.statusFlat),
+        d('Dha', -35, 40, SwaraDiagnosis.statusFlat),
+      ];
+      final c = mapDiagnosisToFeedback(diagnosis, bhopaliTable);
+      expect(c.kind, FeedbackKind.shift);
+      expect(
+        c.fix,
+        'Everything sounds a little low against your saved Sa. Your saved Sa might be a touch off — re-check it from Profile and sing again.',
+      );
+      expect(c.reinforcement, 'Your Sa was closest — nearly there.');
+      expect(c.hearTokens, isEmpty);
+    });
+
+    test('g: 0, 0, Ma for Ga, 0, 0 -> wrong-note card, no shift', () {
+      final diagnosis = [
+        d('Sa', 0, 40, SwaraDiagnosis.statusInTune),
+        d('Re', 0, 40, SwaraDiagnosis.statusInTune),
+        d('Ga', 100, 40, SwaraDiagnosis.statusWrongNote),
+        d('Pa', 0, 40, SwaraDiagnosis.statusInTune),
+        d('Dha', 0, 40, SwaraDiagnosis.statusInTune),
+      ];
+      final c = mapDiagnosisToFeedback(diagnosis, bhopaliTable);
+      expect(c.kind, FeedbackKind.wrongNote);
+      expect(
+        c.fix,
+        'That went up to Ma — Bhopali doesn\'t use Ma. Listen (Sa… Ga) and sing it again.',
+      );
+      expect(c.hearTokens, ['Sa', 'Ga']);
+      expect(c.reinforcement, 'Sa, Re, Pa and Dha were right in tune.');
+    });
+
+    test('h: 0, 0, -40, 0, -35 -> per-note fix, Ga and Dha', () {
+      final c = mapDiagnosisToFeedback(take([0, 0, -40, 0, -35]), bhopaliTable);
+      expect(c.kind, FeedbackKind.tuning);
+      expect(
+        c.fix,
+        'Your Ga was a little low and your Dha was a little low. Listen (Sa… Ga) and sing it again.',
+      );
+      expect(c.hearTokens, ['Sa', 'Ga']);
+      expect(c.reinforcement, 'Sa, Re and Pa were right in tune.');
     });
   });
 

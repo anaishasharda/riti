@@ -10,9 +10,11 @@
 //     errors. The app never plays a drone during recording, so the message
 //     is always framed against the saved Sa, which is named as possibly
 //     wrong. Strength scales: gentle up to 40c, stronger beyond it.
-//     The shift fires only when the tuning deviations fit inside one
-//     in-tune band (50c); a tuning outlier hidden behind a shift falls
-//     through to the per-note fix.
+//     The shift fires when it explains the errors: the take's median
+//     deviation sits outside the in-tune band, and removing the shift
+//     leaves at most one note still outside the band. That one leftover
+//     (e.g. the whole scale sat low and Ga was extra low) is not named
+//     on the shift card — the retry names it if it is still off.
 //  2. Priority: shift, then wrong note, then low/high, then length.
 //     A note too short to judge gets "hold that note longer", never a
 //     tuning verdict — even when it would otherwise be the fix.
@@ -31,10 +33,11 @@
 //  7. One actionable fix plus the sound to copy. If Sa itself was off,
 //     that is the message.
 //
-// Tunable at §6 validation: [_shiftThresholdCents],
-// [_strongShiftThresholdCents], [_littleTierCents], [_minPointsToJudge],
-// [_wrongNoteNamingBandCents], [_uniformSpreadCents],
-// [_minPointsToCover].
+// Tunable at §6 validation: [_strongShiftThresholdCents],
+// [_littleTierCents], [_minPointsToJudge], [_wrongNoteNamingBandCents],
+// [_minPointsToCover]. The shift itself has no separate threshold: it
+// fires when the median deviation sits outside [inTuneBandCents] and
+// removing it leaves at most one note outside the band (see rule 1).
 import 'sa_pitch.dart';
 
 /// What kind of card this is. F1b renders on it: the shift kind can offer
@@ -84,9 +87,6 @@ class FeedbackCardContent {
   });
 }
 
-/// Uniform shift at or beyond this is one Sa message, not per-note errors.
-const double _shiftThresholdCents = 30.0;
-
 /// Beyond this the Sa message takes its stronger form.
 const double _strongShiftThresholdCents = 40.0;
 
@@ -100,11 +100,6 @@ const int _minPointsToJudge = 8;
 /// A wrong note is named only when its median sits within this of a real
 /// degree outside the raga.
 const double _wrongNoteNamingBandCents = 35.0;
-
-/// The shift message fires only when the tuning deviations fit inside
-/// this band — the take actually moved together. Wrong notes are
-/// excluded from the spread. A starting hypothesis, tunable at §6.
-const double _uniformSpreadCents = 50.0;
 
 /// A swara counts as covered only with at least this many voiced points.
 /// Ghost readings fill a bucket with only a handful of points (8, 11, 12
@@ -144,27 +139,28 @@ FeedbackCardContent mapDiagnosisToFeedback(
       .where((d) => d.status != SwaraDiagnosis.statusNotSung)
       .toList();
 
-  // 1. Uniform shift (rule 1): the median of the sung deviations. notSung
-  // is excluded — its 0.0 deviation is a placeholder, not a measurement.
-  // The shift fires only when the take actually moved together: the
-  // spread of the tuning deviations must fit inside one in-tune band.
-  // Wrong notes are excluded from the spread — a wrong note is a
-  // different note, not a displaced one, and rule 1 still lets shift
-  // outrank a wrong note (test 18). With no tuning deviations at all
-  // the spread is 0, preserving the old behaviour for that edge case.
+  // 1. Uniform shift (rule 1): the take's median deviation, over all
+  // sung notes. notSung is excluded — its 0.0 deviation is a
+  // placeholder, not a measurement. Wrong notes are INCLUDED: a wrong
+  // note is judged against the stored Sa, which is exactly what the
+  // shift check questions — a take sung everything 80c low would
+  // otherwise diagnose every note as wrong and never get its one Sa
+  // message. The shift fires when it explains the errors: the median
+  // itself sits outside the in-tune band, and removing the shift
+  // leaves at most one note still outside the band. That one leftover
+  // is not named here — the retry names it if it is still off.
+  // (The old 30c threshold and 50c spread check are gone: the shift
+  // is decided by the band alone, so the 25–30c gap cannot recur.)
   if (sung.isNotEmpty) {
-    final shift = _median(
-      sung.map((d) => d.medianDeviationCents).toList(),
-    );
-    final tuningDevs = sung
-        .where((d) => d.status != SwaraDiagnosis.statusWrongNote)
-        .map((d) => d.medianDeviationCents)
-        .toList();
-    final spread = tuningDevs.isEmpty
-        ? 0.0
-        : tuningDevs.reduce((a, b) => a > b ? a : b) -
-              tuningDevs.reduce((a, b) => a < b ? a : b);
-    if (shift.abs() >= _shiftThresholdCents && spread <= _uniformSpreadCents) {
+    final shift = takeShiftCents(diagnosis);
+    final leftover = sung
+        .where(
+          (d) =>
+              (d.medianDeviationCents - shift).abs() >
+              inTuneBandCents + _bandEps,
+        )
+        .length;
+    if (shift.abs() > inTuneBandCents + _bandEps && leftover <= 1) {
       final direction = shift > 0 ? 'high' : 'low';
       final strong = shift.abs() > _strongShiftThresholdCents;
       final fix = strong
@@ -422,6 +418,26 @@ SwaraDiagnosis _worstByAbsDev(List<SwaraDiagnosis> ds) {
   return worst;
 }
 
+/// Epsilon for the in-tune band edges, matching diagnoseSwara's: a
+/// deviation constructed at exactly the band edge comes back from the
+/// Hz roundtrip a hair over or under, and the classification must not
+/// hinge on the ninth decimal.
+const double _bandEps = 1e-6;
+
+/// The take's shift: the median deviation over all sung notes (notSung
+/// excluded — its 0.0 is a placeholder; wrong notes included, see rule 1).
+/// 0.0 when nothing was sung. One definition, used by the shift branch
+/// and by [_bucketIdentities], so the coverage gate, foreign-note
+/// naming and the shift card all agree on what the shift is.
+double takeShiftCents(List<SwaraDiagnosis> diagnosis) {
+  final sung = diagnosis
+      .where((d) => d.status != SwaraDiagnosis.statusNotSung)
+      .toList();
+  return sung.isEmpty
+      ? 0.0
+      : _median(sung.map((d) => d.medianDeviationCents).toList());
+}
+
 double _median(List<double> values) {
   final sorted = List<double>.from(values)..sort();
   final mid = sorted.length ~/ 2;
@@ -456,21 +472,16 @@ class _BucketIdentity {
 }
 
 /// Classify every bucket of a take by its shift-corrected pitch.
-/// The shift is the median of the sung deviations (the mapper's shift
-/// definition; 0.0 when nothing was sung), so a uniformly shifted take
-/// is judged against its own level, not against absolute Sa. The
-/// nearest-degree loop is the [_ruleBreakName] shape: octave-wrap
-/// distance, strict `<` in ascending order, ties to the lowest degree.
+/// The shift is [takeShiftCents] (the mapper's shift definition), so a
+/// uniformly shifted take is judged against its own level, not against
+/// absolute Sa. The nearest-degree loop is the [_ruleBreakName] shape:
+/// octave-wrap distance, strict `<` in ascending order, ties to the
+/// lowest degree.
 List<_BucketIdentity> _bucketIdentities(
   List<SwaraDiagnosis> diagnosis,
   RagaSwaraTable table,
 ) {
-  final sung = diagnosis
-      .where((d) => d.status != SwaraDiagnosis.statusNotSung)
-      .toList();
-  final shift = sung.isEmpty
-      ? 0.0
-      : _median(sung.map((d) => d.medianDeviationCents).toList());
+  final shift = takeShiftCents(diagnosis);
   return diagnosis.map((d) {
     final center = _centerOrNull(table, d.swara);
     if (center == null) return _BucketIdentity(d, null);

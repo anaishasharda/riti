@@ -256,6 +256,14 @@ double _median(List<double> values) {
 // Per-swara diagnosis (plan 1.2)
 // ---------------------------------------------------------------------------
 
+/// The in-tune band, in cents: a swara whose median deviation sits within
+/// this of its exact position counts as in tune. Single source of truth
+/// for the band — diagnoseSwara in normalized_compare.dart and the
+/// feedback mapper's shift check both use it, so the two can never drift
+/// apart again (the 25–30c gap, 2026-11-28: the band said 25, the shift
+/// threshold said 30, and a uniform -27c take got a four-note list).
+const double inTuneBandCents = 25.0;
+
 /// How one swara of a raga was sung in a take, relative to the singer's
 /// Sa. Produced by diagnoseSwara in normalized_compare.dart; consumed by
 /// the student feedback layer.

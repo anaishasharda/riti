@@ -306,7 +306,7 @@ List<SwaraDiagnosis> diagnoseSwara(
     // band edge comes back from the Hz roundtrip a hair over or under,
     // and the classification must not hinge on the ninth decimal.
     const eps = 1e-6;
-    final status = median.abs() <= 25.0 + eps
+    final status = median.abs() <= inTuneBandCents + eps
         ? SwaraDiagnosis.statusInTune
         : median.abs() >= 75.0 - eps
             ? SwaraDiagnosis.statusWrongNote
