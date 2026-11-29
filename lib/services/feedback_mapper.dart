@@ -151,6 +151,11 @@ FeedbackCardContent mapDiagnosisToFeedback(
   // is not named here — the retry names it if it is still off.
   // (The old 30c threshold and 50c spread check are gone: the shift
   // is decided by the band alone, so the 25–30c gap cannot recur.)
+  // And Sa itself must have moved (rule 7: "If Sa itself was off, that
+  // is the message" — which implies the opposite too). If Sa was in
+  // tune and only the other notes sagged, the saved Sa is fine and the
+  // take is a per-note fix, not a shift: firing the shift card there
+  // would send the student to re-check Sa and save a wrong one.
   if (sung.isNotEmpty) {
     final shift = takeShiftCents(diagnosis);
     final leftover = sung
@@ -160,7 +165,13 @@ FeedbackCardContent mapDiagnosisToFeedback(
               inTuneBandCents + _bandEps,
         )
         .length;
-    if (shift.abs() > inTuneBandCents + _bandEps && leftover <= 1) {
+    final sa = sung.where((d) => d.swara == 'Sa').toList();
+    final saMoved = sa.isNotEmpty &&
+        (sa.first.medianDeviationCents - shift).abs() <=
+            inTuneBandCents + _bandEps;
+    if (shift.abs() > inTuneBandCents + _bandEps &&
+        leftover <= 1 &&
+        saMoved) {
       final direction = shift > 0 ? 'high' : 'low';
       final strong = shift.abs() > _strongShiftThresholdCents;
       final fix = strong

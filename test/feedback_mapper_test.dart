@@ -721,6 +721,23 @@ void main() {
       expect(c.hearTokens, ['Sa', 'Ga']);
       expect(c.reinforcement, 'Sa, Re and Pa were right in tune.');
     });
+
+    test('i: Sa 0, others -35c -> per-note, Sa is the leftover', () {
+      // Sa was in tune and the other four notes sagged: the saved Sa
+      // is fine, so this is a per-note fix, not a shift — the shift
+      // card would blame the Sa and send the student to recalibrate.
+      final c = mapDiagnosisToFeedback(
+        take([0, -35, -35, -35, -35]),
+        bhopaliTable,
+      );
+      expect(c.kind, FeedbackKind.tuning);
+      expect(
+        c.fix,
+        'Your Re was a little low, your Ga was a little low, your Pa was a little low and your Dha was a little low. Listen (Sa… Re) and sing it again.',
+      );
+      expect(c.hearTokens, ['Sa', 'Re']);
+      expect(c.reinforcement, 'Sa was right in tune.');
+    });
   });
 
   group('isLineCovered point-count bar (ghost bar)', () {
